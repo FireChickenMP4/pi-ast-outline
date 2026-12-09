@@ -1,10 +1,11 @@
 {
 	"name": "@firechickenmp4/pi-ast-outline",
-	"version": "0.1.1",
-	"description": "Lightweight AST outline and structural code search for Pi, backed by the ast-grep CLI",
+	"version": "0.1.2",
+	"description": "Lightweight AST file outline and structural search extension for pi coding agent, powered by ast-grep",
 	"type": "module",
 	"keywords": [
 		"pi",
+		"pi-package",
 		"pi-extension",
 		"coding-agent",
 		"ast",
