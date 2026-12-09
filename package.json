@@ -17,6 +17,9 @@
 		"url": "git+https://github.com/FireChickenMP4/pi-ast-outline.git"
 	},
 	"homepage": "https://github.com/FireChickenMP4/pi-ast-outline#readme",
+	"bugs": {
+		"url": "https://github.com/FireChickenMP4/pi-ast-outline/issues"
+	},
 	"engines": {
 		"node": ">=22.18"
 	},
