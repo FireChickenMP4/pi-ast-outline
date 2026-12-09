@@ -1,0 +1,54 @@
+{
+	"name": "pi-ast-outline",
+	"version": "0.1.0",
+	"description": "Lightweight AST outline and structural code search for Pi, backed by the ast-grep CLI",
+	"type": "module",
+	"keywords": [
+		"pi",
+		"pi-extension",
+		"coding-agent",
+		"ast",
+		"ast-grep"
+	],
+	"license": "MIT",
+	"author": "FireChickenMP4",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/FireChickenMP4/pi-ast-outline.git"
+	},
+	"homepage": "https://github.com/FireChickenMP4/pi-ast-outline#readme",
+	"engines": {
+		"node": ">=22.18"
+	},
+	"files": [
+		"src",
+		"README.md",
+		"LICENSE"
+	],
+	"pi": {
+		"extensions": [
+			"./src/extension.ts"
+		]
+	},
+	"scripts": {
+		"typecheck": "tsc --noEmit",
+		"test": "node --test \"test/**/*.test.ts\"",
+		"pack:check": "npm pack --dry-run"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*",
+		"typebox": "*"
+	},
+	"dependencies": {
+		"@ast-grep/cli": "^0.51.3"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-coding-agent": "1.8.0",
+		"@types/node": "^26.6.11",
+		"typebox": "^1.4.8",
+		"typescript": "^5.9.3"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
