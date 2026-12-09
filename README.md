@@ -13,8 +13,10 @@ Both are thin wrappers over the [`ast-grep`](https://ast-grep.github.io) CLI, so
 pi -e ~/Projects/pi-ast-outline
 
 # or install it into the Pi settings
-pi install npm:pi-ast-outline
+pi install npm:@firechickenmp4/pi-ast-outline
 ```
+
+The npm package is scoped: the unscoped `pi-ast-outline` name belongs to an unrelated project that drives the `ast-outline` CLI instead of `ast-grep`.
 
 Requirements: Node.js >= 22.18 and ast-grep 0.51 or newer (installed automatically as `@ast-grep/cli`).
 
