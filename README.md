@@ -95,4 +95,6 @@ This repository is an independent, clean-room TypeScript implementation for nati
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
+
+Third-party notices: parsing, language coverage, and outline extraction come from [`@ast-grep/cli`](https://github.com/ast-grep/ast-grep), distributed under the MIT license and installed as a regular npm dependency. This package contains no compiled ast-grep binaries of its own; npm resolves the platform-specific build (for example `@ast-grep/cli-linux-x64-gnu`) as an optional dependency of `@ast-grep/cli`.
