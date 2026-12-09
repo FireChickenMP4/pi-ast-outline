@@ -1,4 +1,5 @@
-import { parsePathSpecs } from "./paths.ts";
+import { languageForPath, unsupportedLanguageMessage } from "./lang.ts";
+import { parsePathSpecs, pathRuns, singleExistingFile, type PathSpecs } from "./paths.ts";
 import {
 	AstGrepError,
 	AstGrepRunError,
@@ -56,44 +57,48 @@ export async function astSearch(options: AstSearchOptions): Promise<string> {
 	if (!Number.isFinite(skip) || skip < 0) throw new AstGrepError("ast_search: skip must be a non-negative number");
 
 	const specs = parsePathSpecs(options.path);
-	const args = [
-		"run",
-		"-p",
-		pattern,
-		"--json=stream",
-		...specs.globs.flatMap(glob => ["--globs", glob]),
-		...(options.lang ? [`--lang=${options.lang}`] : []),
-		...specs.paths,
-	];
-
-	const result = await runAstGrep(args, { cwd: options.cwd, signal: options.signal, timeoutMs: options.timeoutMs });
-	const diagnostics = extractDiagnostics(result.stderr);
-	if (result.code >= 2 || hasFatalDiagnostic(diagnostics)) {
-		throw new AstGrepRunError(
-			`ast_search: ${diagnostics[0] ?? "ast-grep rejected the arguments"}`,
-			result.code,
-			result.stderr,
-		);
+	const matches: CliMatch[] = [];
+	const diagnostics: string[] = [];
+	for (const run of pathRuns(specs)) {
+		const result = await runAstGrep(searchArgs(run, pattern, options.lang), {
+			cwd: options.cwd,
+			signal: options.signal,
+			timeoutMs: options.timeoutMs,
+		});
+		const runDiagnostics = extractDiagnostics(result.stderr);
+		if (result.code >= 2 || hasFatalDiagnostic(runDiagnostics)) {
+			throw new AstGrepRunError(
+				`ast_search: ${runDiagnostics[0] ?? "ast-grep rejected the arguments"}`,
+				result.code,
+				result.stderr,
+			);
+		}
+		diagnostics.push(...runDiagnostics);
+		matches.push(...parseJsonLines<CliMatch>(result.stdout).filter(match => typeof match.file === "string"));
 	}
 
-	const matches = parseJsonLines<CliMatch>(result.stdout)
-		.filter(match => typeof match.file === "string")
-		.sort(compareMatches);
-	if (matches.length === 0) {
+	const unique = dedupeMatches(matches).sort(compareMatches);
+	if (unique.length === 0) {
+		// A language ast-grep cannot parse yields the same silent exit 1 as a pattern that matched nothing, so the
+		// single-file case has to be classified before the generic no-match wording misleads the model.
+		const single = await singleExistingFile(specs, options.cwd);
+		if (single !== undefined && options.lang === undefined && languageForPath(single) === undefined) {
+			return unsupportedLanguageMessage("ast_search", single);
+		}
 		return [
 			"No matches found",
 			"note: ast-grep exits 1 for both an empty result and a pattern it cannot parse; check the pattern shape before concluding absence",
 		].join("\n");
 	}
 
-	const paged = matches.slice(skip);
+	const paged = unique.slice(skip);
 	const visible = paged.slice(0, DEFAULT_AST_LIMIT);
 	if (paged.length === 0) {
-		return `No matches left after skip=${skip}; ${matches.length} matches in total`;
+		return `No matches left after skip=${skip}; ${unique.length} matches in total`;
 	}
 
 	const notices: string[] = [];
-	if (skip > 0) notices.push(`skipped ${Math.min(skip, matches.length)} earlier matches`);
+	if (skip > 0) notices.push(`skipped ${Math.min(skip, unique.length)} earlier matches`);
 	if (paged.length > visible.length) {
 		notices.push(`Result limit reached; narrow path or skip=${skip + visible.length} for the next page`);
 	}
@@ -104,6 +109,29 @@ export async function astSearch(options: AstSearchOptions): Promise<string> {
 	// Warnings and pattern hints are additive context: an ERROR line already failed the call above.
 	for (const diagnostic of diagnostics) lines.push(`note: ${diagnostic}`);
 	return lines.join("\n");
+}
+
+function searchArgs(specs: PathSpecs, pattern: string, lang: string | undefined): string[] {
+	return [
+		"run",
+		"-p",
+		pattern,
+		"--json=stream",
+		...specs.globs.flatMap(glob => ["--globs", glob]),
+		...(lang ? [`--lang=${lang}`] : []),
+		...specs.paths,
+	];
+}
+
+/** Overlapping entries (`src; src/a.ts`) can return the same match twice; the line and text identify it. */
+function dedupeMatches(matches: readonly CliMatch[]): CliMatch[] {
+	const seen = new Set<string>();
+	return matches.filter(match => {
+		const key = `${match.file}\u0000${match.range?.start?.line ?? 0}\u0000${match.text ?? ""}`;
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
 }
 
 function compareMatches(left: CliMatch, right: CliMatch): number {

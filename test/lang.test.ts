@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { extensionOf, isGlobLike, languageForPath, unsupportedLanguageMessage } from "../src/lang.ts";
-import { parsePathSpecs } from "../src/paths.ts";
+import { parsePathSpecs, pathRuns } from "../src/paths.ts";
 
 test("extensionOf reads the last dot segment, case-insensitively", () => {
 	assert.equal(extensionOf("src/a/b.ts"), "ts");
@@ -39,16 +39,35 @@ test("isGlobLike only fires on real glob magic", () => {
 });
 
 test("parsePathSpecs defaults to the current directory", () => {
-	assert.deepEqual(parsePathSpecs(undefined), { paths: ["."], globs: [] });
-	assert.deepEqual(parsePathSpecs("   "), { paths: ["."], globs: [] });
+	assert.deepEqual(parsePathSpecs(undefined), { paths: ["."], globs: [], groups: [{ path: "." }] });
+	assert.deepEqual(parsePathSpecs("   "), { paths: ["."], globs: [], groups: [{ path: "." }] });
 });
 
 test("parsePathSpecs splits semicolon lists and strips a leading @", () => {
-	assert.deepEqual(parsePathSpecs("@src; tests;src"), { paths: ["src", "tests"], globs: [] });
+	const specs = parsePathSpecs("@src; tests;src");
+	assert.deepEqual(specs.paths, ["src", "tests"]);
+	assert.deepEqual(specs.globs, []);
+	assert.deepEqual(specs.groups, [{ path: "src" }, { path: "tests" }]);
 });
 
-test("parsePathSpecs turns globs into base paths plus --globs patterns", () => {
-	assert.deepEqual(parsePathSpecs("src/**/*.ts"), { paths: ["src"], globs: ["**/*.ts"] });
-	assert.deepEqual(parsePathSpecs("*.ts"), { paths: ["."], globs: ["*.ts"] });
-	assert.deepEqual(parsePathSpecs("src/a/*.ts;lib"), { paths: ["src/a", "lib"], globs: ["*.ts"] });
+test("parsePathSpecs keeps each glob with the base it belongs to", () => {
+	assert.deepEqual(parsePathSpecs("src/**/*.ts").groups, [{ path: "src", glob: "**/*.ts" }]);
+	assert.deepEqual(parsePathSpecs("*.ts").groups, [{ path: ".", glob: "*.ts" }]);
+	assert.deepEqual(parsePathSpecs("src/a/*.ts;lib").groups, [
+		{ path: "src/a", glob: "*.ts" },
+		{ path: "lib" },
+	]);
+});
+
+test("pathRuns splits a mixed request so a glob cannot filter a plain path", () => {
+	const mixed = parsePathSpecs("src/*.ts;lib/foo.py");
+	assert.deepEqual(pathRuns(mixed), [
+		{ paths: ["src"], globs: ["*.ts"], groups: [{ path: "src", glob: "*.ts" }] },
+		{ paths: ["lib/foo.py"], globs: [], groups: [{ path: "lib/foo.py" }] },
+	]);
+});
+
+test("pathRuns keeps a single-entry request in one spawn", () => {
+	const single = parsePathSpecs("src/**/*.ts");
+	assert.deepEqual(pathRuns(single), [single]);
 });

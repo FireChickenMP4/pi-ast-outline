@@ -64,7 +64,8 @@ test("the hard-coded 50 match limit pages instead of truncating silently", async
 	const project = await makeTempProject({ "many.ts": `${calls}\n` });
 	try {
 		const text = await astSearch({ pat: "foo($$$A)", path: path.join(project.dir, "many.ts") });
-		assert.equal(text.split("\n").filter(line => line.includes(":")).length >= 50, true, "expected 50 match lines");
+		// Count match lines only: every match is followed by a `meta:` row that also contains a colon.
+		assert.equal(text.split("\n").filter(line => /many\.ts:\d+:/.test(line)).length, 50);
 		assert.match(text, /^\[Result limit reached; narrow path or skip=50 for the next page\]$/m);
 		assert.ok(text.length < 4000, `50 matches grew to ${text.length} chars`);
 	} finally {
@@ -82,6 +83,21 @@ test("glob paths and semicolon lists both resolve", async () => {
 	});
 	assert.match(listed, /sample\.py:36: /);
 	assert.doesNotMatch(listed, /sample\.go:/);
+});
+
+test("a single file in an unsupported language names the fallback instead of reporting no matches", async () => {
+	const text = await astSearch({ pat: "plain", path: fixture("notes.txt") });
+	assert.equal(
+		text,
+		`ast_search: unsupported language for ${fixture("notes.txt")} (.txt) -> use grep`,
+	);
+});
+
+test("a mixed glob and plain path stay scoped to their own base", async () => {
+	// `--globs` applies to every positional path, so `*.ts; sample.py` must run as two scoped searches.
+	const globOnly = await astSearch({ pat: "$F($$$A)", path: `${fixture("")}/*.rs;${fixture("sample.py")}` });
+	assert.match(globOnly, /sample\.py:/);
+	assert.match(globOnly, /sample\.rs:/);
 });
 
 test("an unsupported language is surfaced from the CLI instead of returning no matches", async () => {

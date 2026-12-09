@@ -127,6 +127,27 @@ test("a missing path surfaces the CLI diagnostic as an error", async () => {
 	);
 });
 
+test("an explicit lang turns an empty unknown-extension file into no symbols, not unsupported", async () => {
+	const project = await makeTempProject({ "snippet.inc": "" });
+	try {
+		const target = path.join(project.dir, "snippet.inc");
+		const withoutLang = await outline({ path: target });
+		assert.match(withoutLang, /unsupported language/);
+
+		const withLang = await outline({ path: target, lang: "cpp" });
+		assert.match(withLang, /no symbols found/, withLang);
+		assert.doesNotMatch(withLang, /unsupported language/, withLang);
+	} finally {
+		await project.dispose();
+	}
+});
+
+test("a mixed glob and plain path stay scoped to their own base", async () => {
+	const text = await outline({ path: `${fixture("")}/*.go;${fixture("sample.py")}` });
+	assert.ok(text.includes("sample.go"), text);
+	assert.ok(text.includes("sample.py"), text);
+});
+
 test("lang overrides the extension inference", async () => {
 	const text = await outline({ path: fixture("ambiguous.h"), lang: "cpp" });
 	assert.match(text.split("\n")[0]!, / {2}Cpp {2}/);

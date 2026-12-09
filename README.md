@@ -82,7 +82,8 @@ Every candidate is confirmed by running `--version` and checking the banner, bec
 
 - `.gitignore` and hidden directories are respected: ast-grep walks with the same ignore rules as ripgrep.
 - Directory outlines show exports only; name a file to see private helpers too.
-- A file in a language ast-grep does not parse returns one sentence: `outline: unsupported language for notes.txt (.txt) -> use read or grep`.
+- A file in a language ast-grep does not parse returns one sentence instead of an empty result: `outline: unsupported language for notes.txt (.txt) -> use read or grep`, or `-> use grep` for `ast_search`. An explicit `lang` always wins, so a forced language reports "no symbols" rather than "unsupported".
+- A `;`-separated list may mix globs and plain paths: `src/*.ts; lib/foo.py` runs once per entry, because `--globs` would otherwise filter the plain path too.
 - ast-grep reports file-level problems on stderr and still exits 0, so diagnostics are surfaced next to the results (deduped, capped at 20) rather than thrown away. A pattern that fails to parse and a pattern that matches nothing both exit 1, and the zero-result message says so.
 
 Measured on Node 26 / Linux x86-64, spawned through the native binary: `outline` on a 4 kB file takes ~20 ms median, `ast_search` over a small directory ~4 ms.

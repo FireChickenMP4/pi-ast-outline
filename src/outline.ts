@@ -1,7 +1,7 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { languageForPath, unsupportedLanguageMessage } from "./lang.ts";
-import { parsePathSpecs, type PathSpecs } from "./paths.ts";
+import { parsePathSpecs, pathRuns, singleExistingFile, type PathSpecs } from "./paths.ts";
 import { AstGrepRunError, extractDiagnostics, hasFatalDiagnostic, parseJsonLines, runAstGrep } from "./runner.ts";
 
 /** One file's outline is cheap to read, but a generated file with thousands of symbols is not. */
@@ -61,34 +61,57 @@ interface RawOutlineFile {
 
 export async function outline(options: OutlineOptions): Promise<string> {
 	const specs = parsePathSpecs(options.path);
-	const singleFile = await detectSingleFile(specs, options.cwd);
-	const args = [
+	const runs = pathRuns(specs);
+	const single = runs.length === 1 ? await singleExistingFile(specs, options.cwd) : undefined;
+	const singleFile = single !== undefined;
+
+	const files: OutlineFile[] = [];
+	for (const run of runs) {
+		const result = await runAstGrep(outlineArgs(run, singleFile, options.lang), {
+			cwd: options.cwd,
+			signal: options.signal,
+			timeoutMs: options.timeoutMs,
+		});
+		const diagnostics = extractDiagnostics(result.stderr);
+		if (result.code >= 2 || hasFatalDiagnostic(diagnostics)) {
+			throw new AstGrepRunError(
+				`outline: ${diagnostics[0] ?? "ast-grep rejected the arguments"}`,
+				result.code,
+				result.stderr,
+			);
+		}
+		files.push(...parseJsonLines<RawOutlineFile>(result.stdout).map(normalizeFile));
+	}
+
+	const deduped = dedupeFiles(files);
+	if (deduped.length === 0) return emptyResult(specs, single !== undefined, options.lang !== undefined);
+
+	const label = specs.paths.join(", ");
+	const lineCount = single === undefined ? undefined : await countLines(path.resolve(options.cwd ?? process.cwd(), single));
+	return renderOutline(deduped, { mode: singleFile ? "file" : "directory", label, lineCount });
+}
+
+function outlineArgs(specs: PathSpecs, singleFile: boolean, lang: string | undefined): string[] {
+	return [
 		"outline",
 		"--json=stream",
 		// Directory walks default to the exported surface (cheap repo map); one file keeps its full structure so
 		// private helpers stay visible when the model already narrowed down to that file.
 		singleFile ? "--items=structure" : "--items=auto",
 		...specs.globs.flatMap(glob => ["--globs", glob]),
-		...(options.lang ? [`--lang=${options.lang}`] : []),
+		...(lang ? [`--lang=${lang}`] : []),
 		...specs.paths,
 	];
+}
 
-	const result = await runAstGrep(args, {
-		cwd: options.cwd,
-		signal: options.signal,
-		timeoutMs: options.timeoutMs,
+/** Two entries can name the same file; the second copy would only repeat the same symbols. */
+function dedupeFiles(files: readonly OutlineFile[]): OutlineFile[] {
+	const seen = new Set<string>();
+	return files.filter(file => {
+		if (seen.has(file.path)) return false;
+		seen.add(file.path);
+		return true;
 	});
-	const diagnostics = extractDiagnostics(result.stderr);
-	if (result.code >= 2 || hasFatalDiagnostic(diagnostics)) {
-		throw new AstGrepRunError(`outline: ${diagnostics[0] ?? "ast-grep rejected the arguments"}`, result.code, result.stderr);
-	}
-
-	const files = parseJsonLines<RawOutlineFile>(result.stdout).map(normalizeFile);
-	if (files.length === 0) return emptyResult(specs, singleFile);
-
-	const label = specs.paths.join(", ");
-	const lineCount = singleFile ? await countLines(path.resolve(options.cwd ?? process.cwd(), specs.paths[0]!)) : undefined;
-	return renderOutline(files, { mode: singleFile ? "file" : "directory", label, lineCount });
 }
 
 /** Pure renderer: it owns the token budget and the 1-based ranges, so tests can pin the shape without the CLI. */
@@ -204,16 +227,6 @@ function plural(count: number, one: string, many: string): string {
 	return count === 1 ? one : many;
 }
 
-async function detectSingleFile(specs: PathSpecs, cwd: string | undefined): Promise<boolean> {
-	if (specs.globs.length > 0 || specs.paths.length !== 1) return false;
-	const target = path.resolve(cwd ?? process.cwd(), specs.paths[0]!);
-	try {
-		return (await stat(target)).isFile();
-	} catch {
-		return false;
-	}
-}
-
 async function countLines(target: string): Promise<number | undefined> {
 	try {
 		const text = await readFile(target, "utf8");
@@ -224,9 +237,16 @@ async function countLines(target: string): Promise<number | undefined> {
 	}
 }
 
-function emptyResult(specs: PathSpecs, singleFile: boolean): string {
+/**
+ * `hasLangOverride` matters: an explicit `lang` means the caller already told ast-grep how to read the file, so an
+ * empty result is "nothing here", never "unsupported language" — that verdict is only safe when the extension is the
+ * only thing that could have picked a parser.
+ */
+function emptyResult(specs: PathSpecs, singleFile: boolean, hasLangOverride: boolean): string {
 	const firstPath = specs.paths[0] ?? ".";
-	if (singleFile && languageForPath(firstPath) === undefined) return unsupportedLanguageMessage("outline", firstPath);
+	if (singleFile && !hasLangOverride && languageForPath(firstPath) === undefined) {
+		return unsupportedLanguageMessage("outline", firstPath);
+	}
 	if (singleFile) return `outline: ${firstPath}: no symbols found (file may be empty or unparsable)`;
 	return `outline: ${specs.paths.join(", ")}: no symbols found (directory may be empty or hold only unsupported languages)`;
 }
